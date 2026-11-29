@@ -171,3 +171,32 @@ test('Dograh pre-call fetch (incoming): सही key पर context, ग़ल�
   assert.equal(bad.ok, false);                       // JSON ही लौटता है — Dograh call चालू रखता है
   assert.equal(bad.call_inbound, undefined);
 });
+
+test('Emergency Wala v2: खाली बोरा (सूती/Plastic), Pouch roll, रोकड़ बिक्री, सत्तू रेसिपी, Storage Hall Fill', async () => {
+  await put('sg_em_cfg', { from: '01-01-2026', owners: [], bagKg: 50,
+    mats: [{ k: 'wheat', n: 'गेहूँ', unit: 'kg', limit: 0 }, { k: 'chana', n: 'चना दाल', unit: 'kg', limit: 0 }, { k: 'wroast', n: 'Wheat Roast', unit: 'kg', limit: 0 }, { k: 'jira', n: 'जीरा', unit: 'kg', limit: 0 }],
+    use: [{ item: 'Atta Gold', m: 'a23', qpu: 1 }, { item: 'Atta 5kg', m: 'pouch5', qpu: 100 }],
+    recipe: { Sattu: { chana: 0.6, wroast: 0.4 } } });
+  await put('sg_em_in', []);
+  await put('sg_em_hall', [{ id: 'h1', date: today, mat: 'a23', dir: 'in', qty: 500 }, { id: 'h2', date: today, mat: 'pouch5', dir: 'in', qty: 10 }, { id: 'h3', date: today, mat: 'chana', dir: 'in', qty: 1000 }]);
+  // 100 बोरा आया: 60 सूती + 40 Plastic → सूती कटौती सिर्फ़ 60 × 0.7 = 42 kg. Wheat Roast / Chana notebook से
+  await put('sg_nb_' + today, { maal: [
+    { kind: 'rst', name: 'Kisan', pic: 100, plastic: 40, nett: 5000 },
+    { kind: 'simple', sub: 'wheat_roast', cat: 'roast', qty: 200 }, { kind: 'simple', sub: 'chana_daal', cat: 'daal', qty: 300 }],
+    rokad: [{ cut: false, items: [{ item: 'आटा', sub: 'गोल्ड', qty: 20 }, { item: 'सत्तू', sub: 'थैला 500g', qty: 100 }] }, { cut: true, items: [{ item: 'आटा', sub: 'गोल्ड', qty: 999 }] }, { fromArcpt: '9', items: [{ item: 'आटा', sub: 'गोल्ड', qty: 999 }] }] });
+  await put('sg_arcpt_' + today, [{ no: '1', name: 'R', items: [{ name: 'Atta Gold', qty: '10' }, { name: 'Atta 5kg', qty: '250' }] }]);
+  await put('sg_ord_' + today, [{ id: 'o', no: '1', name: 'Z', items: [{ name: 'Atta Gold', qty: '4' }] }]);
+  const s = await api({ view: 'stock' });
+  const m = Object.fromEntries(s.mats.map(x => [x.k, x]));
+  assert.equal(Number(m.wheat.in), 5000 - 42);                       // सिर्फ़ सूती बोरे पर 700g कटौती
+  assert.equal(Number(m.wheat.out), (10 + 20) * 50 + 250 * 5);       // Gold: रसीद 10 + रोकड़ 20 = 30 × 50kg; 5kg packet 250 × 5kg
+  assert.equal(Number(m.a23.bal), 500 - 30);                         // आटा खाली बोरा: 10 (रसीद) + 20 (रोकड़)
+  assert.equal(Number(m.pouch5.bal), 10 - 2.5);                      // 250 packet / 100 = 2.5 roll
+  assert.equal(Number(m.chana.in), 1300);                            // Hall Fill 1000 + Notebook 300
+  assert.equal(Number(m.chana.out), 100 * 0.5 * 0.6);                // सत्तू 100 × 500g × 0.6
+  assert.equal(Number(m.wroast.in), 200); assert.equal(Number(m.wroast.out), 100 * 0.5 * 0.4);
+  // गेहूँ 2750 kg = 55 बोरा ख़र्च → 40% Plastic, 60% सूती खाली बोरा
+  assert.equal(Number(m.plastic.bal), 22); assert.equal(Number(m.jute.bal), 33);
+  assert.equal(Number(m.a23.pend), 4); assert.equal(Number(m.wheat.pend), 200);   // pending order को चाहिए
+  assert.equal(Number(s.wheatBags), 55);
+});

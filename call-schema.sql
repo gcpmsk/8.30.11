@@ -389,68 +389,160 @@ END $$;
 
 -- =====================================================================
 -- 🚨 EMERGENCY WALA — Live Stock
--- आवत: Emergency की entry (sg_em_in) + Notebook "माल आवत खाते" का गेहूँ (− 700g × बोरा)
--- कटौती: हर Atta Receipt (sg_arcpt_<date>) कटते ही — settings की "1 qty = कितने किलो" table से
+-- आवत: Storage Hall की Fill entry (sg_em_hall) + Notebook "माल आवत खाते" (गेहूँ − 700g × बोरा, चना दाल, Wheat Roast, जीरा)
+-- कटौती: हर Atta Receipt (sg_arcpt_<date>) + Notebook रोकड़ बिक्री — Settings की table से (गेहूँ kg / खाली बोरा / Pouch roll / सत्तू-बेसन रेसिपी)
 -- =====================================================================
-CREATE OR REPLACE FUNCTION public.em_cfg() RETURNS JSONB LANGUAGE sql STABLE AS $$
-  SELECT '{"jute":0.7,"bagKg":50,"nb":true,"repeatH":24,"owners":[],
-    "mats":[{"k":"wheat","n":"गेहूँ","unit":"kg","limit":200},{"k":"chana","n":"चना","unit":"kg","limit":0},{"k":"pbag","n":"खाली Packing बोरा","unit":"pcs","limit":0}],
+-- Emergency settings: default + Settings में saved (mats / emp list "k" से merge होती हैं, ताकि नए माल अपने आप जुड़ें)
+CREATE OR REPLACE FUNCTION public.em_mrg(def JSONB, sv JSONB) RETURNS JSONB LANGUAGE sql IMMUTABLE AS $$
+  SELECT COALESCE((SELECT jsonb_agg(z.x ORDER BY z.o) FROM (
+      SELECT t.x, t.o FROM jsonb_array_elements(cw_a(sv)) WITH ORDINALITY AS t(x, o) WHERE t.x->>'k' <> 'pbag'
+      UNION ALL
+      SELECT d.x, 1000 + d.o FROM jsonb_array_elements(cw_a(def)) WITH ORDINALITY AS d(x, o)
+       WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(cw_a(sv)) y WHERE y->>'k' = d.x->>'k')) z), '[]'::jsonb) $$;
+
+CREATE OR REPLACE FUNCTION public.em_cfg() RETURNS JSONB LANGUAGE plpgsql STABLE AS $$
+DECLARE d JSONB := '{"jute":0.7,"bagKg":50,"nb":true,"repeatH":24,"owners":[],
+    "mats":[{"k":"wheat","n":"गेहूँ","unit":"kg","limit":200},{"k":"chana","n":"चना दाल","unit":"kg","limit":0},{"k":"wroast","n":"Wheat Roast","unit":"kg","limit":0},{"k":"jira","n":"जीरा","unit":"kg","limit":0}],
+    "emp":[{"k":"jute","n":"खाली सूती बोरा (Wheat जूट)","unit":"pcs","limit":0},{"k":"plastic","n":"खाली Plastic बोरा (Wheat Plastic)","unit":"pcs","limit":0},
+           {"k":"pouch5","n":"5kg Pouch रोलिंग पैकेट बंडल","unit":"pcs","limit":0},{"k":"pouch10","n":"10kg Pouch रोलिंग पैकेट बंडल","unit":"pcs","limit":0},
+           {"k":"a18","n":"18kg आटा खाली बोरा","unit":"pcs","limit":0},{"k":"a23","n":"23kg आटा खाली बोरा","unit":"pcs","limit":0},{"k":"a48","n":"48kg आटा खाली बोरा","unit":"pcs","limit":0},
+           {"k":"chokar","n":"चोकर खाली बोरा","unit":"pcs","limit":0}],
     "ded":{"Atta Gold":{"m":"wheat","kg":50},"Atta 50kg":{"m":"wheat","kg":50},"Atta 47kg":{"m":"wheat","kg":47},"Atta 18kg":{"m":"wheat","kg":18},
-           "Atta 10kg":{"m":"wheat","kg":10},"Atta 5kg":{"m":"wheat","kg":5},"Chokar (30kg)":{"m":"wheat","kg":30},
-           "Sattu 200g":{"m":"chana","kg":0.2},"Sattu 500g":{"m":"chana","kg":0.5},"Besan 200g":{"m":"chana","kg":0.2},"Besan 500g":{"m":"chana","kg":0.5}}}'::jsonb
-         || cw_obj('sg_em_cfg') $$;
+           "Atta 10kg":{"m":"wheat","kg":10},"Atta 5kg":{"m":"wheat","kg":5},"Chokar (30kg)":{"m":"wheat","kg":30}},
+    "use":[{"item":"Atta Gold","m":"a23","qpu":1},{"item":"Atta 47kg","m":"a48","qpu":1},{"item":"Atta 50kg","m":"a48","qpu":1},{"item":"Atta 18kg","m":"a18","qpu":1},
+           {"item":"Atta 10kg","m":"pouch10","qpu":100},{"item":"Atta 5kg","m":"pouch5","qpu":100},{"item":"Chokar (30kg)","m":"chokar","qpu":1}],
+    "recipe":{"Sattu":{"chana":0.6,"wroast":0.4,"jira":0},"Besan":{"chana":1}}}'::jsonb;
+  s JSONB := cw_obj('sg_em_cfg'); r JSONB;
+BEGIN
+  r := d || s;
+  r := jsonb_set(r, '{mats}', em_mrg(d->'mats', s->'mats'));
+  r := jsonb_set(r, '{emp}', em_mrg(d->'emp', s->'emp'));
+  RETURN r;
+END $$;
+
+-- रोकड + नगदी बिक्री का item (आटा/गोल्ड, सत्तू/थैला 200g …) → रसीद वाला नाम
+CREATE OR REPLACE FUNCTION public.em_rk_name(it TEXT, sb TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN COALESCE(it,'') LIKE 'आटा%' THEN CASE WHEN COALESCE(sb,'') LIKE '%गोल्ड%' THEN 'Atta Gold'
+         WHEN substring(COALESCE(sb,'') from '^[0-9]+') IS NOT NULL THEN 'Atta ' || substring(sb from '^[0-9]+') || 'kg' END
+    WHEN COALESCE(it,'') LIKE 'सत्तू%' THEN CASE WHEN substring(COALESCE(sb,'') from '([0-9]+)') IS NOT NULL THEN 'Sattu ' || substring(sb from '([0-9]+)') || 'g' END
+    WHEN COALESCE(it,'') LIKE 'बेसन%' THEN CASE WHEN substring(COALESCE(sb,'') from '([0-9]+)') IS NOT NULL THEN 'Besan ' || substring(sb from '([0-9]+)') || 'g' END
+    WHEN COALESCE(it,'') LIKE 'चोकर%' THEN 'Chokar (30kg)'
+  END $$;
+
+-- एक item की qty बिकने पर कौन सा माल कितना घटे: (1) गेहूँ kg  (2) खाली बोरा / Pouch roll  (3) सत्तू-बेसन रेसिपी (चना / Wheat Roast / जीरा)
+CREATE OR REPLACE FUNCTION public.em_use(cfg JSONB, nm TEXT, qty NUMERIC) RETURNS TABLE(mt TEXT, q NUMERIC) LANGUAGE plpgsql STABLE AS $$
+DECLARE cls TEXT; pk NUMERIC; rc JSONB; mm TEXT[];
+BEGIN
+  nm := lower(btrim(COALESCE(nm, '')));
+  IF nm = '' THEN RETURN; END IF;
+  cls := CASE WHEN nm ~ '^sattu' THEN 'Sattu' WHEN nm ~ '^besan' THEN 'Besan' END;
+  rc := CASE WHEN cls IS NULL THEN NULL ELSE cfg->'recipe'->cls END;
+  IF rc IS NOT NULL AND jsonb_typeof(rc) <> 'object' THEN rc := NULL; END IF;
+  IF rc IS NULL THEN
+    RETURN QUERY SELECT d.value->>'m', qty * COALESCE(cw_num(d.value->>'kg'), 0)
+      FROM jsonb_each(COALESCE(cfg->'ded', '{}'::jsonb)) d WHERE lower(btrim(d.key)) = nm;
+  END IF;
+  RETURN QUERY SELECT u->>'m', qty / COALESCE(NULLIF(cw_num(u->>'qpu'), 0), 1)
+    FROM jsonb_array_elements(cw_a(cfg->'use')) u WHERE lower(btrim(COALESCE(u->>'item',''))) = nm AND COALESCE(u->>'m','') <> '';
+  IF rc IS NOT NULL THEN
+    mm := regexp_match(nm, '([0-9]+(\.[0-9]+)?)\s*(kg|g)');
+    pk := CASE WHEN mm IS NULL THEN 1 WHEN mm[3] = 'g' THEN mm[1]::NUMERIC / 1000 ELSE mm[1]::NUMERIC END;
+    RETURN QUERY SELECT r.key, qty * pk * COALESCE(cw_num(r.value #>> '{}'), 0) FROM jsonb_each(rc) r;
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.em_stock() RETURNS JSONB LANGUAGE plpgsql STABLE AS $$
-DECLARE cfg JSONB := em_cfg(); fromd DATE; jute NUMERIC; bagkg NUMERIC; ded JSONB; usenb BOOLEAN; res JSONB;
-  rcn INT; rckg NUMERIC; pn INT; pkg NUMERIC; unm JSONB; rx TEXT := '^sg_arcpt_[0-9]{2}-[0-9]{2}-[0-9]{4}$';
+DECLARE cfg JSONB := em_cfg(); fromd DATE; jute NUMERIC; bagkg NUMERIC; wbag NUMERIC; usenb BOOLEAN; res JSONB; allm JSONB; pj JSONB; ps NUMERIC; eb NUMERIC;
+  rcn INT; rckg NUMERIC; pn INT; pkg NUMERIC; unm JSONB;
+  rx TEXT := '^sg_arcpt_[0-9]{2}-[0-9]{2}-[0-9]{4}$'; nbx TEXT := '^sg_nb_[0-9]{2}-[0-9]{2}-[0-9]{4}$'; ox TEXT := '^sg_ord_[0-9]{2}-[0-9]{2}-[0-9]{4}$';
 BEGIN
   fromd := COALESCE(cw_dmy(cfg->>'from'), DATE '2000-01-01');
   jute := COALESCE(cw_num(cfg->>'jute'), 0.7); bagkg := GREATEST(1, COALESCE(cw_num(cfg->>'bagKg'), 50));
-  ded := COALESCE(cfg->'ded', '{}'::jsonb); usenb := COALESCE(cfg->>'nb','true') = 'true';
+  usenb := COALESCE(cfg->>'nb','true') = 'true';
+  SELECT COALESCE(cw_num(x->>'bagKg'), bagkg) INTO wbag FROM jsonb_array_elements(cw_a(cfg->'mats')) x WHERE x->>'k' = 'wheat' LIMIT 1;
+  wbag := GREATEST(1, COALESCE(wbag, bagkg));
+  allm := COALESCE((SELECT jsonb_agg(x || '{"g":"m"}'::jsonb) FROM jsonb_array_elements(cw_a(cfg->'mats')) x), '[]'::jsonb)
+       || COALESCE((SELECT jsonb_agg(x || '{"g":"e","unit":"pcs"}'::jsonb) FROM jsonb_array_elements(cw_a(cfg->'emp')) x), '[]'::jsonb);
+  -- Notebook के wheat बोरों में Plastic (P) कितने — बाक़ी सब सूती बोरा. गेहूँ ख़र्च होते ही उसके बोरे खाली गिने जाते हैं
+  SELECT CASE WHEN COALESCE(sum(COALESCE(cw_num(m->>'pic'),0)),0) > 0
+              THEN LEAST(1, GREATEST(0, sum(COALESCE(cw_num(m->>'plastic'),0)) / sum(COALESCE(cw_num(m->>'pic'),0)))) ELSE 0 END INTO ps
+    FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v'->'maal')) m
+   WHERE s.key ~ nbx AND cw_dmy(substr(s.key,7)) >= fromd AND COALESCE(m->>'cut','false') <> 'true'
+     AND COALESCE(NULLIF(m->>'cat',''),'wheat') = 'wheat' AND COALESCE(m->>'kind','') <> 'simple';
+  -- pending order को हर माल कितना चाहिए
+  SELECT COALESCE(jsonb_object_agg(z.mt, z.pq), '{}'::jsonb) INTO pj FROM (
+    SELECT u.mt, sum(u.q) AS pq
+      FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) o, jsonb_array_elements(cw_a(o->'items')) i,
+           LATERAL em_use(cfg, i->>'name', COALESCE(cw_num(i->>'qty'),0)) u
+     WHERE s.key ~ ox AND COALESCE(o->>'cancelled','false') <> 'true' AND COALESCE(cw_num(i->>'qty'),0) > 0 GROUP BY u.mt) z;
+  pkg := COALESCE(cw_num(pj->>'wheat'), 0);
   WITH mv AS (
     SELECT e->>'mat' AS mt, CASE WHEN e->>'dir' = 'out' THEN 0 ELSE COALESCE(cw_num(e->>'net'),0) END AS qin,
-           CASE WHEN e->>'dir' = 'out' THEN COALESCE(cw_num(e->>'net'),0) ELSE 0 END AS qout
+           CASE WHEN e->>'dir' = 'out' THEN COALESCE(cw_num(e->>'net'),0) ELSE 0 END AS qout, false AS sale
       FROM jsonb_array_elements(cw_arr('sg_em_in')) e
      WHERE COALESCE(e->>'cut','false') <> 'true' AND COALESCE(cw_dmy(e->>'date'), fromd) >= fromd
-    UNION ALL
-    SELECT 'wheat', GREATEST(0, COALESCE(cw_num(m->>'nett'), cw_num(m->>'fillTotal'), 0) - jute * COALESCE(cw_num(m->>'pic'),0)), 0
+    UNION ALL   -- Storage Hall की Fill entry
+    SELECT e->>'mat', CASE WHEN e->>'dir' = 'out' THEN 0 ELSE COALESCE(cw_num(e->>'qty'),0) END,
+           CASE WHEN e->>'dir' = 'out' THEN COALESCE(cw_num(e->>'qty'),0) ELSE 0 END, false
+      FROM jsonb_array_elements(cw_arr('sg_em_hall')) e WHERE COALESCE(e->>'cut','false') <> 'true'
+    UNION ALL   -- Notebook माल आवत: गेहूँ (− 700g × सूती बोरा; Plastic बोरा पर कटौती नहीं)
+    SELECT 'wheat', GREATEST(0, COALESCE(cw_num(m->>'nett'), cw_num(m->>'fillTotal'), 0) - jute * GREATEST(0, COALESCE(cw_num(m->>'pic'),0) - COALESCE(cw_num(m->>'plastic'),0))), 0, false
       FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v'->'maal')) m
-     WHERE usenb AND s.key ~ '^sg_nb_[0-9]{2}-[0-9]{2}-[0-9]{4}$' AND cw_dmy(substr(s.key,7)) >= fromd
+     WHERE usenb AND s.key ~ nbx AND cw_dmy(substr(s.key,7)) >= fromd
        AND COALESCE(m->>'cut','false') <> 'true' AND COALESCE(NULLIF(m->>'cat',''),'wheat') = 'wheat' AND COALESCE(m->>'kind','') <> 'simple'
-    UNION ALL
-    SELECT dd.value->>'m', 0, COALESCE(cw_num(i->>'qty'),0) * COALESCE(cw_num(dd.value->>'kg'),0)
-      FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) r, jsonb_array_elements(cw_a(r->'items')) i, jsonb_each(ded) dd
+    UNION ALL   -- Notebook माल आवत: चना दाल / Wheat Roast / जीरा
+    SELECT CASE m->>'sub' WHEN 'chana_daal' THEN 'chana' WHEN 'wheat_roast' THEN 'wroast' ELSE 'jira' END, COALESCE(cw_num(m->>'qty'),0), 0, false
+      FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v'->'maal')) m
+     WHERE usenb AND s.key ~ nbx AND cw_dmy(substr(s.key,7)) >= fromd
+       AND COALESCE(m->>'cut','false') <> 'true' AND m->>'sub' IN ('chana_daal','wheat_roast','jira')
+    UNION ALL   -- Atta Receipt कटते ही
+    SELECT u.mt, 0, u.q, true
+      FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) r, jsonb_array_elements(cw_a(r->'items')) i,
+           LATERAL em_use(cfg, i->>'name', COALESCE(cw_num(i->>'qty'),0)) u
      WHERE s.key ~ rx AND cw_dmy(substr(s.key,10)) >= fromd
        AND COALESCE(r->>'cancelled','false') <> 'true' AND COALESCE(r->>'tvCut','false') <> 'true'
-       AND lower(btrim(i->>'name')) = lower(dd.key)
-  ), ag AS (SELECT mt, sum(qin) AS qin, sum(qout) AS qout FROM mv GROUP BY mt)
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('k', x->>'k', 'n', x->>'n', 'unit', COALESCE(x->>'unit','kg'), 'limit', COALESCE(cw_num(x->>'limit'),0),
-      'in', round(COALESCE(ag.qin,0),1), 'out', round(COALESCE(ag.qout,0),1), 'bal', round(COALESCE(ag.qin,0) - COALESCE(ag.qout,0),1),
-      'bora', CASE WHEN COALESCE(x->>'unit','kg') = 'kg' THEN round((COALESCE(ag.qin,0) - COALESCE(ag.qout,0)) / bagkg, 1) END,
-      'low', COALESCE(cw_num(x->>'limit'),0) > 0 AND (CASE WHEN COALESCE(x->>'unit','kg') = 'kg' THEN (COALESCE(ag.qin,0) - COALESCE(ag.qout,0)) / bagkg
-                                                           ELSE COALESCE(ag.qin,0) - COALESCE(ag.qout,0) END) <= cw_num(x->>'limit')) ORDER BY o), '[]'::jsonb)
+    UNION ALL   -- Notebook "रोकड़ + नगदी बिक्री" में भरा आटा / सत्तू / बेसन / चोकर (रसीद से आई entry नहीं — वो ऊपर गिनी जा चुकी)
+    SELECT u.mt, 0, u.q, true
+      FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v'->'rokad')) r, jsonb_array_elements(cw_a(r->'items')) x,
+           LATERAL em_use(cfg, em_rk_name(x->>'item', x->>'sub'), COALESCE(cw_num(x->>'qty'),0)) u
+     WHERE s.key ~ nbx AND cw_dmy(substr(s.key,7)) >= fromd
+       AND COALESCE(r->>'cut','false') <> 'true' AND COALESCE(r->>'fromArcpt','') = ''
+  ), ag0 AS (
+    SELECT mt, sum(qin) AS qin, sum(qout) AS qout, COALESCE(sum(qout) FILTER (WHERE sale), 0) AS qsale FROM mv WHERE mt IS NOT NULL GROUP BY mt
+  ), ag AS (
+    SELECT mt, qin, qout, 0::NUMERIC AS au FROM ag0
+    UNION ALL SELECT 'jute', COALESCE((SELECT qsale FROM ag0 WHERE mt = 'wheat'),0) / wbag * (1 - ps), 0, COALESCE((SELECT qsale FROM ag0 WHERE mt = 'wheat'),0) / wbag * (1 - ps)
+    UNION ALL SELECT 'plastic', COALESCE((SELECT qsale FROM ag0 WHERE mt = 'wheat'),0) / wbag * ps, 0, COALESCE((SELECT qsale FROM ag0 WHERE mt = 'wheat'),0) / wbag * ps
+  ), ag2 AS (SELECT mt, sum(qin) AS qin, sum(qout) AS qout, sum(au) AS au FROM ag GROUP BY mt)
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('k', x->>'k', 'n', x->>'n', 'g', x->>'g', 'unit', COALESCE(x->>'unit','kg'), 'limit', COALESCE(cw_num(x->>'limit'),0),
+      'bagKg', COALESCE(cw_num(x->>'bagKg'), bagkg),
+      'in', round(COALESCE(ag2.qin,0),1), 'out', round(COALESCE(ag2.qout,0),1), 'bal', round(COALESCE(ag2.qin,0) - COALESCE(ag2.qout,0),1), 'auto', round(COALESCE(ag2.au,0),1),
+      'bora', CASE WHEN COALESCE(x->>'unit','kg') = 'kg' THEN round((COALESCE(ag2.qin,0) - COALESCE(ag2.qout,0)) / COALESCE(cw_num(x->>'bagKg'), bagkg), 1) END,
+      'pend', round(COALESCE(cw_num(pj->>(x->>'k')),0),1),
+      'need', round(GREATEST(0, COALESCE(cw_num(pj->>(x->>'k')),0) - (COALESCE(ag2.qin,0) - COALESCE(ag2.qout,0))),1),
+      'low', COALESCE(cw_num(x->>'limit'),0) > 0 AND (CASE WHEN COALESCE(x->>'unit','kg') = 'kg' THEN (COALESCE(ag2.qin,0) - COALESCE(ag2.qout,0)) / COALESCE(cw_num(x->>'bagKg'), bagkg)
+                                                           ELSE COALESCE(ag2.qin,0) - COALESCE(ag2.qout,0) END) <= cw_num(x->>'limit')) ORDER BY o), '[]'::jsonb)
     INTO res
-    FROM jsonb_array_elements(cw_a(cfg->'mats')) WITH ORDINALITY AS t(x, o) LEFT JOIN ag ON ag.mt = x->>'k';
+    FROM jsonb_array_elements(allm) WITH ORDINALITY AS t(x, o) LEFT JOIN ag2 ON ag2.mt = x->>'k';
+  -- अब तक ख़र्च हुए गेहूँ के कुल बोरे (रसीद + रोकड़ बिक्री) = सूती + Plastic खाली बोरे
+  SELECT COALESCE(sum(COALESCE(cw_num(x->>'auto'),0)),0) INTO eb FROM jsonb_array_elements(res) x WHERE x->>'k' IN ('jute','plastic');
   -- आज कितनी रसीद कटी, कितना गेहूँ निकला
   SELECT count(*) INTO rcn FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) r
     WHERE s.key = 'sg_arcpt_' || cw_today() AND COALESCE(r->>'cancelled','false') <> 'true';
-  SELECT COALESCE(sum(COALESCE(cw_num(i->>'qty'),0) * COALESCE(cw_num(dd.value->>'kg'),0)),0) INTO rckg
-    FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) r, jsonb_array_elements(cw_a(r->'items')) i, jsonb_each(ded) dd
-    WHERE s.key = 'sg_arcpt_' || cw_today() AND COALESCE(r->>'cancelled','false') <> 'true' AND lower(btrim(i->>'name')) = lower(dd.key) AND dd.value->>'m' = 'wheat';
-  -- pending order
+  SELECT COALESCE(sum(u.q),0) INTO rckg
+    FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) r, jsonb_array_elements(cw_a(r->'items')) i, LATERAL em_use(cfg, i->>'name', COALESCE(cw_num(i->>'qty'),0)) u
+    WHERE s.key = 'sg_arcpt_' || cw_today() AND COALESCE(r->>'cancelled','false') <> 'true' AND u.mt = 'wheat';
   SELECT count(*) INTO pn FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) o
-    WHERE s.key ~ '^sg_ord_[0-9]{2}-[0-9]{2}-[0-9]{4}$' AND COALESCE(o->>'cancelled','false') <> 'true'
+    WHERE s.key ~ ox AND COALESCE(o->>'cancelled','false') <> 'true'
       AND EXISTS (SELECT 1 FROM jsonb_array_elements(cw_a(o->'items')) i WHERE COALESCE(cw_num(i->>'qty'),0) > 0);
-  SELECT COALESCE(sum(COALESCE(cw_num(i->>'qty'),0) * COALESCE(cw_num(dd.value->>'kg'),0)),0) INTO pkg
-    FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) o, jsonb_array_elements(cw_a(o->'items')) i, jsonb_each(ded) dd
-    WHERE s.key ~ '^sg_ord_[0-9]{2}-[0-9]{2}-[0-9]{4}$' AND COALESCE(o->>'cancelled','false') <> 'true'
-      AND lower(btrim(i->>'name')) = lower(dd.key) AND dd.value->>'m' = 'wheat';
-  -- जिन item की "कितने किलो" setting नहीं है
+  -- जिन item के लिए कोई setting नहीं
   SELECT COALESCE(jsonb_agg(DISTINCT btrim(i->>'name')), '[]'::jsonb) INTO unm
     FROM sg_store s, jsonb_array_elements(cw_a(s.value->'v')) r, jsonb_array_elements(cw_a(r->'items')) i
     WHERE s.key ~ rx AND cw_dmy(substr(s.key,10)) >= fromd AND btrim(COALESCE(i->>'name','')) <> ''
-      AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(ded) dk WHERE lower(dk) = lower(btrim(i->>'name')));
+      AND NOT EXISTS (SELECT 1 FROM em_use(cfg, btrim(i->>'name'), 1));
   RETURN jsonb_build_object('ok', true, 'mats', res, 'bagKg', bagkg, 'jute', jute, 'from', cfg->>'from',
+    'wheatBags', round(eb, 1), 'plasticShare', round(ps * 100, 1),
     'rc', jsonb_build_object('n', rcn, 'kg', round(rckg,1)), 'pend', jsonb_build_object('n', pn, 'kg', round(pkg,1)),
     'unmapped', unm, 'at', to_char(now() AT TIME ZONE 'Asia/Kolkata','DD-MM-YYYY HH12:MI AM'),
     'alerts', (SELECT COALESCE(jsonb_agg(jsonb_build_object('t', to_char(a.created_at AT TIME ZONE 'Asia/Kolkata','DD-MM HH12:MI AM'), 'body', a.body) ORDER BY a.id DESC), '[]'::jsonb)

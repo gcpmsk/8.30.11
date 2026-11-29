@@ -744,8 +744,19 @@ SELECT objection_id,delivery,last_error,meta_id FROM wa_decisions ORDER BY updat
 - **गेहूँ सप्लायर डेस्क**, **नए Lead**, **Live Call Queue Monitor**
 - Safeguards: Calling Hours Lock, Busy/No-Answer Auto-Retry, Call Back Later, Credit/Overdue Guard, DND list
 
-**🚨 Emergency Wala** (Home → आख़िरी tile) — Live Stock, माल आवत (700g सूती बोरा कटौती), रसीद कटते ही auto-deduction,
-Low-Stock पर दोनों Owner को WhatsApp + AI कॉल, बारदाना (खाली बोरा) हिसाब.
+**🚨 Emergency Wala** (Home → आख़िरी tile) — 3 button: **📦 Live Stock · 🏬 Storage Hall · ⚙️ Settings**
+(पुराने "➕ माल आवत" और "🧺 बारदाना हिसाब" बटन हटा दिए गए)
+
+- **माल आवत अपने आप** — Notebook के माल आवत खाते से: गेहूँ, चना दाल, Wheat Roast, जीरा. गेहूँ में **सूती बोरे पर ही 700g कटौती** (Plastic बोरे पर नहीं). माल आवत में Plastic (P) में जो number भरा वही Plastic बोरा, बाक़ी सब सूती.
+- **🏬 Storage Hall** — खाली सूती बोरा, 5kg / 10kg Pouch रोलिंग पैकेट बंडल, 18kg / 23kg / 48kg आटा खाली बोरा, चोकर खाली बोरा, खाली Plastic बोरा: कितना available है यहाँ Fill करें (➕ जोड़ें / 🔢 गिनती ठीक करें / ➖ घटाएँ). यहीं **बोरा · चक्की · कुटकी या कोई भी काम + तारीख़** जोड़ें — Live Stock में "आने वाले काम" में दिखेगा (आज = पीला, देर = लाल).
+- **ख़त्म कैसे हो (Settings)** — रसीद कटते ही (और Notebook की **रोकड़ + नगदी बिक्री** में आटा/सत्तू/बेसन/चोकर भरने पर भी, वैसी ही कटौती):
+  - गेहूँ kg घटता है (1 qty = कितने kg),
+  - खाली बोरा घटता है (Gold = 23kg बोरा, 47/50kg = 48kg बोरा, 18kg = 18kg बोरा, चोकर = चोकर बोरा),
+  - 5kg / 10kg: **1 roll में कितने packet** भरें (default 100) → उतनी qty की रसीद कटते ही 1 roll कम,
+  - गेहूँ ख़र्च होते ही उतने खाली बोरे अपने आप बढ़ते हैं — **Wheat जूट (सूती)** और **Wheat Plastic** अलग गिने जाते हैं.
+- **सत्तू / बेसन रेसिपी (Settings)** — 1 kg सत्तू में कितना चना दाल / Wheat Roast / जीरा; बिक्री पर वही अपने आप घटता है.
+- **Live Stock कार्ड** — कितने बोरा + kg, Order में कितना चाहिए, और कितना कम पड़ रहा है ("और चाहिए"), Limit, LOW STOCK. Limit छूते ही दोनों Owner को WhatsApp + AI कॉल.
+- **SQL** — `call-schema.sql` दोबारा Adminer में paste → Execute (सुरक्षित, दोबारा चल सकता है).
 
 | File | काम |
 |---|---|
