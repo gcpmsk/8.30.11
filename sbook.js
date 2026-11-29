@@ -157,7 +157,7 @@ function sbWheatCalc(r){
   const bagCut  = sbNum(r.bagCut);
   const grossAmt= (r.grossAmt!==undefined&&r.grossAmt!==null)? sbNum(r.grossAmt) : kg*rate;
   let finalPay  = sbNum(r.finalPay);
-  if(!finalPay && kg>0 && rate>0) finalPay = Math.max(0, grossAmt - wtCutRs - unloadRs - bagCut);
+  if(!finalPay && kg>0 && rate>0) finalPay = Math.max(0, grossAmt - wtCutRs - unloadRs - bagCut - sbNum(r.cashDisc));
   const dpw = `${sbF(bags)} = ${sbNum(r.d||r.dust||0)}/${sbNum(r.p||r.plastic||0)}/${sbNum(r.w||r.wet||0)}`;
   return {isFill,bags,kg,rate,finalPay,grossAmt,dpw,
     hasRate:rate>0, hasKg:kg>0, hasBags:bags>0,

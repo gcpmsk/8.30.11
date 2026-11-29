@@ -17,6 +17,8 @@ Hindi handwriting-style digital ledger (डिजिटल बही-खात�
 - Σ TOTAL button: per-column add → minus A/C (red) → green final, plus grand summary block
   - **कुल Total = (रोकड + नगदी बिक्री) + (जमा खाते नाम) + (IN HOME) − (नगद नाम खाते) − (नगद खर्च)**
     नगद नाम खाते और नगद खर्च जुड़ते नहीं — घटते हैं (grand block में लाल `-` के साथ दिखते हैं)
+- 🌾 **माल आवत खाते → Rate Set**: entry पर **3 बार click** करने पर सिर्फ़ Rate भरने वाला छोटा popup खुलता है (Wheat/Bag/Daal/Roast सब में)। कटी entry (4 click + password) में अब "Entry हटाएँ" की जगह **Rate Set** आता है (माल आवत में delete हटा दिया गया)।
+- 💸 **Wheat slip → Cash Discount**: BAGS & DAMAGE DEDUCTIONS में दो box — ₹ Amount और %। % = Net Payable (गेहूँ की सारी कटौती के बाद) का प्रतिशत; दोनों Net Payable से कटते हैं और print/preview/S.Book में `Less: Cash Discount` row दिखती है।
 - ✂️ Double-tap an entry = cut (strikethrough, removed from totals but stays visible)
 - 🕐 Timestamp on every entry
 - 🗓️ Attendance: पिछली तारीख़ (या lock हो चुकी तारीख़) पर mark बदलने के लिए पहले **3 बार click** —

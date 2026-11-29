@@ -33,3 +33,28 @@ CREATE TRIGGER sg_store_touch
 -- Notebook का पूरा data:
 --   SELECT value FROM sg_store WHERE key = 'sg_nb_16-08-2026';
 -- =====================================================================
+
+-- =====================================================================
+-- (Optional, नया) Wheat slips — Cash Discount के साथ देखने के लिए VIEW
+-- कोई नयी table / column ज़रूरी नहीं: Cash Discount (cashDiscAmt, cashDiscPct,
+-- cashDisc) wheat slip के JSON में अपने आप save होता है (sg_wrcpt_<date> key).
+-- Rate Set भी notebook JSON (sg_nb_<date>) में ही बदलता है.
+-- =====================================================================
+CREATE OR REPLACE VIEW sg_wheat_slips AS
+SELECT
+    s.key                                   AS store_key,
+    substr(s.key, length('sg_wrcpt_') + 1)  AS slip_date,
+    e->>'no'                                AS slip_no,
+    COALESCE(NULLIF(e->>'nameHi',''), e->>'name') AS farmer,
+    e->>'address'                           AS address,
+    NULLIF(e->>'rate','')::numeric          AS rate,
+    NULLIF(e->>'grossAmt','')::numeric      AS gross_amount,
+    NULLIF(e->>'bagCut','')::numeric        AS bag_cut,
+    COALESCE(NULLIF(e->>'cashDiscAmt','')::numeric, 0) AS cash_discount_amt,
+    COALESCE(NULLIF(e->>'cashDiscPct','')::numeric, 0) AS cash_discount_pct,
+    COALESCE(NULLIF(e->>'cashDisc','')::numeric, 0)    AS cash_discount_total,
+    NULLIF(e->>'finalPay','')::numeric      AS final_payable
+FROM sg_store s,
+     LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.value)='array' THEN s.value ELSE '[]'::jsonb END) AS e
+WHERE s.key LIKE 'sg_wrcpt_%';
+-- देखने के लिए:  SELECT * FROM sg_wheat_slips ORDER BY slip_date DESC;

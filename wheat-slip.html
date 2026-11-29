@@ -52,7 +52,7 @@
         .highlight-input { background: #e0f2fe; border-color: #0284c7 !important; color: #0c4a6e; }
 
         /* ================= BAGS & DEDUCTION ================= */
-        .bag-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; background: #f8fafc; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 15px;}
+        .bag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; background: #f8fafc; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 15px;}
         
         .toggle-btn {
             background: #cbd5e1; color: #334155; padding: 10px 12px; border: 2px solid #94a3b8;
@@ -274,6 +274,13 @@
                     <input type="number" id="inp-w-rate" placeholder="₹/Bag" oninput="calculateWeight()" style="width:50%;">
                 </div>
             </div>
+            <div class="input-box">
+                <label>💸 Cash Discount (₹ Amount & % )</label>
+                <div style="display:flex; gap:5px;">
+                    <input type="number" id="inp-cd-amt" placeholder="₹ Amount" step="any" oninput="calculateWeight()" style="width:50%;">
+                    <input type="number" id="inp-cd-pct" placeholder="%" step="any" oninput="calculateWeight()" style="width:50%;">
+                </div>
+            </div>
         </div>
 
         <!-- WEIGHT DETAILS — RST -->
@@ -329,6 +336,7 @@
             <div>
                 <div class="calc-row"><span id="lbl-unload">Unloading Cut (₹4/Bag):</span> <span id="scr-unload-cut">₹ 0.00</span></div>
                 <div class="calc-row"><span>D/P/W Bag Cut:</span> <span id="scr-bag-cut">₹ 0.00</span></div>
+                <div class="calc-row"><span id="lbl-cash-disc">Cash Discount:</span> <span id="scr-cash-disc">₹ 0.00</span></div>
                 <div class="calc-row final"><span>Net Payable:</span> <span id="scr-payable">₹ 0.00</span></div>
             </div>
         </div>
@@ -444,6 +452,10 @@
                     <tr id="p1-row-bag-cut">
                         <td class="lbl-col">Less: D/P/W Bag Damage Cut:</td>
                         <td class="val-col">- <span id="p1-bag-cut-rs"></span></td>
+                    </tr>
+                    <tr id="p1-row-cash-disc">
+                        <td class="lbl-col"><span id="p1-lbl-cash-disc">Less: Cash Discount</span>:</td>
+                        <td class="val-col">- <span id="p1-cash-disc-rs"></span></td>
                     </tr>
                     <tr>
                         <td class="lbl-col" style="font-size:13px;"><strong>FINAL PAYABLE AMOUNT (₹):</strong></td>
@@ -570,6 +582,10 @@
                     <tr id="p2-row-bag-cut">
                         <td class="lbl-col">Less: D/P/W Bag Damage Cut:</td>
                         <td class="val-col">- <span id="p2-bag-cut-rs"></span></td>
+                    </tr>
+                    <tr id="p2-row-cash-disc">
+                        <td class="lbl-col"><span id="p2-lbl-cash-disc">Less: Cash Discount</span>:</td>
+                        <td class="val-col">- <span id="p2-cash-disc-rs"></span></td>
                     </tr>
                     <tr>
                         <td class="lbl-col" style="font-size:13px;"><strong>FINAL PAYABLE AMOUNT (₹):</strong></td>
@@ -932,9 +948,16 @@
         const bagCut = (getVal('inp-d-qty')*getVal('inp-d-rate')) +
                        (getVal('inp-p-qty')*getVal('inp-p-rate')) +
                        (getVal('inp-w-qty')*getVal('inp-w-rate'));
-        let finalPay = grossAmt - wtCutRs - unloadRs - bagCut;
-        if(finalPay < 0) finalPay = 0;
-        return {net, netWt, rate, bags, weightCutKg, unloadRs, wtCutRs, finalWt, grossAmt, bagCut, finalPay};
+        let payBeforeDisc = grossAmt - wtCutRs - unloadRs - bagCut;
+        if(payBeforeDisc < 0) payBeforeDisc = 0;
+        /* Cash Discount = fixed ₹ amount + (% of Net Payable) — दोनों Net Payable से कटते हैं */
+        const cdAmt = Math.max(0, getVal('inp-cd-amt'));
+        const cdPct = Math.max(0, getVal('inp-cd-pct'));
+        const cdPctRs = payBeforeDisc * cdPct / 100;
+        let cashDisc = cdAmt + cdPctRs;
+        if(cashDisc > payBeforeDisc) cashDisc = payBeforeDisc;
+        const finalPay = payBeforeDisc - cashDisc;
+        return {net, netWt, rate, bags, weightCutKg, unloadRs, wtCutRs, finalWt, grossAmt, bagCut, cdAmt, cdPct, cdPctRs, cashDisc, finalPay};
     }
     function calculateWeight() {
         // RST net box
@@ -951,6 +974,8 @@
         setTxt('scr-gross-amt','₹ ' + c.grossAmt.toFixed(2));
         setTxt('scr-unload-cut','₹ ' + c.unloadRs.toFixed(2));
         setTxt('scr-bag-cut',  '₹ ' + c.bagCut.toFixed(2));
+        setTxt('scr-cash-disc','₹ ' + c.cashDisc.toFixed(2));
+        setTxt('lbl-cash-disc', 'Cash Discount' + (c.cdPct>0 ? ' ('+c.cdPct+'%)' : '') + ':');
         setTxt('scr-payable',  '₹ ' + c.finalPay.toFixed(2));
     }
 
@@ -1011,12 +1036,15 @@
             setTxt(`${p}-wt-cut-rs`,  c.wtCutRs.toFixed(2));
             setTxt(`${p}-unload-rs`,  c.unloadRs.toFixed(2));
             setTxt(`${p}-bag-cut-rs`, c.bagCut.toFixed(2));
+            setTxt(`${p}-cash-disc-rs`, c.cashDisc.toFixed(2));
+            setTxt(`${p}-lbl-cash-disc`, 'Less: Cash Discount' + (c.cdPct>0 ? ' ('+c.cdPct+'%)' : ''));
             setTxt(`${p}-final-pay`,  c.finalPay.toFixed(2));
 
             const row=(id,show)=>{ const el=document.getElementById(id); if(el) el.style.display = show?'table-row':'none'; };
             row(`${p}-row-wt-cut`,  c.wtCutRs > 0);
             row(`${p}-row-unload`,  c.unloadRs > 0);
             row(`${p}-row-bag-cut`, c.bagCut  > 0);
+            row(`${p}-row-cash-disc`, c.cashDisc > 0);
         });
     }
 
@@ -1054,6 +1082,9 @@
             wtCutRs: c.wtCutRs,
             unloadRs: c.unloadRs,
             bagCut: c.bagCut,
+            cashDiscAmt: c.cdAmt,
+            cashDiscPct: c.cdPct,
+            cashDisc: c.cashDisc,
             finalPay: c.finalPay,
             ts: new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true})
         };
@@ -1074,7 +1105,7 @@
     function forceNewBill() {
         if(!confirm('नया slip शुरू करें? सारा भरा हुआ data हट जाएगा।')) return;
         ['inp-serial','inp-rst','inp-name','inp-name-hi','inp-address','inp-address-hi','inp-driver','inp-vehicle',
-         'inp-bags','inp-d-qty','inp-d-rate','inp-p-qty','inp-p-rate','inp-w-qty','inp-w-rate',
+         'inp-bags','inp-d-qty','inp-d-rate','inp-p-qty','inp-p-rate','inp-w-qty','inp-w-rate','inp-cd-amt','inp-cd-pct',
          'inp-gross','inp-tare','inp-net','inp-rate','inp-rate-fill'].forEach(id=>setVal(id,''));
         let currentSl = parseInt(document.getElementById('inp-slno').value) || 0;
         setVal('inp-slno', String(currentSl+1).padStart(2,'0'));

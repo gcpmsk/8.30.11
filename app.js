@@ -1237,6 +1237,8 @@ function handleEntryTap(entry){
       }else{
         askPassword(()=>openCutManage(sec,i),'🔐 कटी Entry — Password');
       }
+    }else if(sec==='maal' && n===3){ // माल आवत: 3 बार click = सिर्फ़ Rate भरने वाला popup
+      openMaalRate(i);
     }else if(n>=2){ // double-tap = entry options (edit)
       openEntryOptions(sec,i);
     }else{
@@ -1259,16 +1261,46 @@ function openEntryOptions(sec,i){
   });
 }
 function openCutManage(sec,i){
+  const isMaal = sec==='maal';   /* माल आवत में "Entry हटाएँ" की जगह Rate Set */
   popup({
     title:'✂️ कटी Entry',
     body:`<div class="print-choice">
         <button id="cm-restore"><span class="pc-ico">♻️</span>कट हटाएँ<br><small style="color:#8a94a6">वापस total में जुड़ेगी</small></button>
-        <button id="cm-delete"><span class="pc-ico">🗑️</span>Entry हटाएँ<br><small style="color:#8a94a6">पूरी तरह delete</small></button>
+        ${isMaal
+          ? `<button id="cm-rate"><span class="pc-ico">🌾</span>Rate Set<br><small style="color:#8a94a6">सिर्फ़ Rate भरें</small></button>`
+          : `<button id="cm-delete"><span class="pc-ico">🗑️</span>Entry हटाएँ<br><small style="color:#8a94a6">पूरी तरह delete</small></button>`}
       </div>`,
     foot:`<span></span><button class="pp-btn cancel" onclick="closePopup()">Cancel</button>`,
     onOpen(bk){
       bk.querySelector('#cm-restore').addEventListener('click',()=>{ DB[sec][i].cut=false; save(); closePopup(); renderAll(); toast('Entry वापस जुड़ गई ✔'); });
-      bk.querySelector('#cm-delete').addEventListener('click',()=>{ DB[sec].splice(i,1); save(); closePopup(); renderAll(); toast('Entry delete ✔'); });
+      const rt=bk.querySelector('#cm-rate'); if(rt) rt.addEventListener('click',()=>{ closePopup(); openMaalRate(i); });
+      const dl=bk.querySelector('#cm-delete'); if(dl) dl.addEventListener('click',()=>{ DB[sec].splice(i,1); save(); closePopup(); renderAll(); toast('Entry delete ✔'); });
+    }
+  });
+}
+/* 🌾 माल आवत — सिर्फ़ RATE भरने का छोटा popup (3 बार click पर) */
+function openMaalRate(i){
+  const e=DB.maal[i]; if(!e) return;
+  const S=MAAL_SUBS[e.sub]||null;
+  const ru = e.rateUnit || (S?S.rateUnit:'') ;
+  popup({
+    title:`🌾 Rate Set — #${e.serial}`,
+    body:`<div class="pp-note"><b>${esc(e.name)}</b>${e.address?` (${esc(e.address)})`:''}${e.label?` — ${esc(e.label)}${e.opt?' · '+esc(e.opt):''}`:' — Wheat'}</div>
+      <div class="f-row"><label>Rate (${ru?'प्रति '+esc(ru):'सौदा'})</label><input type="number" id="mr-rate" inputmode="decimal" step="any" placeholder="Rate भरें" value="${e.rate??''}"></div>`,
+    foot:`<span></span><div style="display:flex;gap:8px;"><button class="pp-btn cancel" onclick="closePopup()">Cancel</button><button class="pp-btn save" id="mr-save">✓ Save Rate</button></div>`,
+    onOpen(bk){
+      const inp=bk.querySelector('#mr-rate'); setTimeout(()=>{ try{ inp.focus(); inp.select(); }catch(_){} },50);
+      const doSave=()=>{
+        const v=inp.value.trim(); const nr = v===''?null:parseFloat(v);
+        if(nr!==null && isNaN(nr)){ toast('सही Rate भरें'); return; }
+        const old=(e.rate===undefined)?null:e.rate;
+        e.rate=nr;
+        if(e.kind==='simple' || (S && S.form==='simple')) e.amount=(nr||0)*(e.qty||0);
+        if(old!==null && old!==nr) stampEdit(e);   /* पहले से भरा rate बदला तो समय + highlight */
+        save(); closePopup(); renderAll(); toast('Rate save ✔');
+      };
+      bk.querySelector('#mr-save').addEventListener('click',doSave);
+      inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter') doSave(); });
     }
   });
 }
@@ -1985,7 +2017,8 @@ function wheatPreviewHTML(r){
     ['Gross Amount (Wt × Rate):', n2(r.grossAmt), true],
     [`Less: Weight Cut (${(r.cutKg100===undefined||r.cutKg100===null||r.cutKg100===0.5)?'1/2':r.cutKg100}kg/Qtl) [ ${n2(r.wtCutKg)} Kg ]:`, '- '+n2(r.wtCutRs), (r.wtCutRs||0)>0],
     [`Less: Unloading Charge (₹${r.unloadPerBag??4}/Bag):`, '- '+n2(r.unloadRs), (r.unloadRs||0)>0],
-    ['Less: D/P/W Bag Damage Cut:', '- '+n2(r.bagCut), (r.bagCut||0)>0]
+    ['Less: D/P/W Bag Damage Cut:', '- '+n2(r.bagCut), (r.bagCut||0)>0],
+    [`Less: Cash Discount${(r.cashDiscPct||0)>0?' ('+r.cashDiscPct+'%)':''}:`, '- '+n2(r.cashDisc), (r.cashDisc||0)>0]
   ].filter(x=>x[2]).map(x=>`<tr><td>${esc(x[0])}</td><td class="pv-right"><b>${esc(x[1])}</b></td></tr>`).join('');
   return `<div style="display:flex;justify-content:flex-end;margin-bottom:6px;"><span class="pv-tag">ORIGINAL COPY</span></div>
     ${phHead()}
