@@ -58,3 +58,24 @@ FROM sg_store s,
      LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.value)='array' THEN s.value ELSE '[]'::jsonb END) AS e
 WHERE s.key LIKE 'sg_wrcpt_%';
 -- देखने के लिए:  SELECT * FROM sg_wheat_slips ORDER BY slip_date DESC;
+
+-- =====================================================================
+-- (Optional, नया) Tally View — PDF Upload D/C से आई parties name-by-name देखने के लिए
+-- कोई नयी table नहीं चाहिए: हर party अपनी key  sg_tvup_<cred|deb>_<NAME>_<time>  में save होती है.
+-- Upload Preview में Due / Paid "band" करने पर वह amount 0 save होता है (सिर्फ़ नाम+पता).
+-- देखने के लिए:  SELECT * FROM sg_tally_uploads ORDER BY uploaded_on DESC, name;
+-- Creditors में सिर्फ़:  SELECT * FROM sg_tally_uploads WHERE kind='cred';
+-- =====================================================================
+CREATE OR REPLACE VIEW sg_tally_uploads AS
+SELECT
+    key                                         AS store_key,
+    CASE value->>'kind' WHEN 'deb' THEN 'deb' ELSE 'cred' END AS kind,
+    value->>'name'                              AS name,
+    value->>'address'                           AS address,
+    COALESCE(NULLIF(value->>'due','')::numeric, 0)  AS due,
+    COALESCE(NULLIF(value->>'paid','')::numeric, 0) AS paid,
+    value->>'note'                              AS note,
+    value->>'date'                              AS uploaded_on,
+    value->>'ts'                                AS uploaded_at
+FROM sg_store
+WHERE key LIKE 'sg_tvup\_%' AND jsonb_typeof(value) = 'object';

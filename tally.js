@@ -349,15 +349,20 @@ function tvList(kind){
     `<button class="tvbtn add" id="tv-addparty">➕ नया ${kind==='cred'?'Creditor':'Debtor'}</button>`)
     +`<div id="tv-rows">${tvRowsHTML()}</div>`;
 }
+/* Creditors list = सारे creditors (Bora · Daal · Roast माल आवत से पहले से इसमें) + Staff (Cr) भी */
+function tvCredAll(D){
+  const st=(D.staff||[]).map(s=>Object.assign({},s,{isStaff:true, paidT:s.dueT, cats:{staff:1}}));
+  return D.cred.concat(st);
+}
 function tvFiltered(){
   const kind = TVS.view==='deb' ? 'deb' : 'cred';
-  const D=tvBuild(); let arr = (kind==='deb'?D.deb:D.cred).slice();
+  const D=tvBuild(); let arr = (kind==='deb'?D.deb:tvCredAll(D)).slice();
   const q=tvK(TVS.q);
   if(q) arr=arr.filter(x=>x.key.includes(q)||tvK(x.address).includes(q)||(x.mob||'').includes(TVS.q.trim()));
   if(TVS.chip==='give'||TVS.chip==='due') arr=arr.filter(x=>x.bal>0);
   if(TVS.chip==='limit'){ arr=arr.filter(x=>x.openBills>tvLimit(x.key) && x.bal>0); }
   if(TVS.chip==='d7'){
-    arr=arr.map(x=>{ const old=x.due.filter(d=>!d.cut&&d.final).map(d=>tvAge(d.date)).sort((a,b)=>b-a)[0]||0;
+    arr=arr.filter(x=>!x.isStaff).map(x=>{ const old=x.due.filter(d=>!d.cut&&d.final).map(d=>tvAge(d.date)).sort((a,b)=>b-a)[0]||0;
       return Object.assign({},x,{aged:old}); }).filter(x=>x.aged>=7 && x.bal>0).sort((a,b)=>b.aged-a.aged);
   }
   if(TVS.area) arr=arr.filter(x=>x.area===TVS.area);
@@ -366,7 +371,7 @@ function tvFiltered(){
 function tvRowsHTML(){
   const kind = TVS.view==='deb' ? 'deb' : 'cred';
   if(TVS.chip==='area' && !TVS.area){
-    const D=tvBuild(); const arr=kind==='deb'?D.deb:D.cred;
+    const D=tvBuild(); const arr=kind==='deb'?D.deb:tvCredAll(D);
     const m={}; arr.forEach(x=>{ m[x.area]=m[x.area]||{n:0,rs:0}; m[x.area].n++; m[x.area].rs+=Math.max(0,x.bal); });
     const keys=Object.keys(m).sort();
     if(!keys.length) return `<div class="tvempty">— कोई data नहीं —</div>`;
@@ -378,11 +383,11 @@ function tvRowsHTML(){
    + arr.map((x,i)=>{
     const lim = kind==='deb' && x.openBills>tvLimit(x.key) && x.bal>0;
     const aged = x.aged||0;
-    return `<div class="tvrow ${x.bal>0?'owe':''} ${lim?'lim':''}" data-open="${tvE(x.key)}" data-kind="${kind}">
+    return `<div class="tvrow ${x.bal>0?'owe':''} ${lim?'lim':''}" data-open="${tvE(x.key)}" data-kind="${x.isStaff?'staff':kind}">
       <div class="tvsr">${i+1}</div>
       <div class="tvnm"><b>${tvE(x.name)}</b>${x.address?`<i>(${tvE(x.address)})</i>`:''}
         <span class="tvmb">${x.mob?'mob- '+tvE(x.mob):'<em>mob- —</em>'}${(tvCallMob(x.key)&&tvCallMob(x.key)!==x.mob)?' · 📞 '+tvE(tvCallMob(x.key)):''}</span>
-        <span class="tvtags">${x.openBills>0?`<span class="tg b">${x.openBills} receipt</span>`:''}${lim?`<span class="tg r">LIMIT ${tvLimit(x.key)}</span>`:''}${aged>=7?`<span class="tg o">${aged}d</span>`:''}</span></div>
+        <span class="tvtags">${x.isStaff?'<span class="tg o">👷 Staff</span>':''}${(!x.isStaff&&x.cats&&x.cats.bag)?'<span class="tg o">🧺 Bora</span>':''}${(!x.isStaff&&x.cats&&x.cats.daal)?'<span class="tg o">🥣 Daal</span>':''}${(!x.isStaff&&x.cats&&x.cats.roast)?'<span class="tg o">🔥 Roast</span>':''}${x.openBills>0?`<span class="tg b">${x.openBills} receipt</span>`:''}${lim?`<span class="tg r">LIMIT ${tvLimit(x.key)}</span>`:''}${aged>=7?`<span class="tg o">${aged}d</span>`:''}</span></div>
       <div class="tvdue">${x.bal>0?'₹'+tvF(x.bal):'—'}${x.openBills>1?`<small>${x.openBills} receipt बाक़ी</small>`:''}</div>
       <div class="tvpaid">${x.bal<0?'₹'+tvF(-x.bal):'—'}${x.bal<0?'<small>advance</small>':''}</div>
     </div>`;
@@ -408,7 +413,7 @@ function tvProfile(){
   const due=p.due.slice().sort((a,b)=>tvDV(b.date)-tvDV(a.date));
   TVS.dueList=due;
   const paid=p.paid.slice().sort((a,b)=>tvDV(b.date)-tvDV(a.date));
-  const dueHTML = due.length? due.map((d,di)=>`<div class="pfl ${d.cut?'cut':''}" ${d.src?`data-dueedit="${di}"`:''} title="बदलने के लिए 3 बार click करें">
+  const dueHTML = due.length? due.map((d,di)=>`<div class="pfl ${d.cut?'cut':''}" ${d.src?`data-dueedit="${di}"`:''} title="बदलने के लिए 2-3 बार click करें">
       <div class="pfa">${(d.oldAmt!==null&&d.oldAmt!==undefined&&d.oldAmt!==d.amt)?`<span class="pfold">₹${tvF(d.oldAmt)}</span> `:''}₹${tvF(d.amt)}${d.final?'':' <em>?</em>'}</div>
       <div class="pfs">${d.rno?`<span class="rn">R.No ${tvE(d.rno)}</span>`:''}${d.label?`<span class="lb">${tvE(d.label)}</span>`:''}${d.items?`<span class="lb">${tvE(d.items)}</span>`:''}
         <span class="dt">📅 ${tvE(d.rdate||d.date)}</span>${d.qty?`<span class="qt">${tvF(d.qty)}${tvE(d.unit||'')}${d.rate?' × '+tvE(String(d.rate)):''}</span>`:''}${d.cut?'<span class="ct">✂ CUT</span>':''}${d.ets?`<span class="tm">✏️ ${tvE(d.ets)}${d.edate?' · 📅 '+tvE(d.edate):''}</span>`:''}</div>
@@ -543,14 +548,25 @@ function tvDueTaps(x){
   let n=0,tm=null;
   x.addEventListener('click',ev=>{
     ev.stopPropagation(); n++; clearTimeout(tm);
-    tm=setTimeout(()=>{ if(n>=3) tvDueLineEdit(+x.dataset.dueedit); n=0; },420);
+    tm=setTimeout(()=>{ if(n>=2) tvDueLineEdit(+x.dataset.dueedit); n=0; },380);
   });
 }
 /* आज की तारीख़ न हो (back-date में काम कर रहे हैं) तो date भी stamp होगी */
 function tvStampDate(){ const d=(typeof DATE!=='undefined'? DATE : tvToday()); return d===tvToday()? '' : d; }
+function tvSyncMemDB(date,db){
+  try{
+    if(typeof CUR_DATE!=='undefined' && CUR_DATE===date && typeof DB!=='undefined'){
+      DB=JSON.parse(JSON.stringify(db));
+      if(typeof migrate==='function') migrate(DB);
+      if(typeof renderAll==='function') renderAll();
+    }
+  }catch(e){}
+}
 function tvDueSrc(d){
   if(d.src==='maal'){ const k='sg_nb_'+d.sdate; const db=tvJSON(k,null); if(!db||!Array.isArray(db.maal)) return null;
-    return {get:()=>db.maal[d.sidx], save:()=>tvSet(k,db)}; }
+    /* ⚠️ notebook का in-memory DB (app.js) अगली save() पर पूरी key पुराने data से overwrite कर देता था →
+       बदला हुआ amount वापस पुराना हो जाता था। इसलिए save के बाद वही नया object notebook DB में भी डालो। */
+    return {get:()=>db.maal[d.sidx], save:()=>{ tvSet(k,db); tvSyncMemDB(d.sdate,db); }}; }
   if(d.src==='arcpt'){ const k='sg_arcpt_'+d.sdate; const a=tvArr(k); if(!a[d.sidx]) return null;
     return {get:()=>a[d.sidx], save:()=>tvSet(k,a)}; }
   if(d.src==='man'){ const a=tvArr(TV_MAN); if(!a[d.sidx]) return null;
@@ -580,9 +596,11 @@ function tvDueLineEdit(di){
         if(typeof logChange==='function') logChange({sec:(kind==='deb'?'Debtors':'Creditors'), what:(o.tvCut?'Due काटा ✂':'Due वापस'), name:(TVS.profile||{}).key||'', old:d.amt, neu:(o.tvCut?0:d.amt)});
         closePopup(); tvRefresh(); tvRender(); toast(o.tvCut?'✂ Due काट दिया':'↩️ वापस आ गया');
       });
-      bk.querySelector('#tv-des').addEventListener('click',()=>{
+      bk.querySelector('#tv-des').addEventListener('click',(ev)=>{
+        const btn=ev.currentTarget; if(btn.disabled) return;
         const nw=tvN(i.value); if(nw<0){ toast('सही amount भरें'); return; }
         if(Math.abs(nw-d.amt)<0.01){ toast('कोई बदलाव नहीं'); return; }
+        btn.disabled=true;                                  /* double-click से दो बार save न हो */
         const o=S.get();
         if(o.tvAmtOld===undefined||o.tvAmtOld===null) o.tvAmtOld=base;
         o.tvAmt=nw; stampIt(o); S.save();
@@ -1067,47 +1085,68 @@ function tvUploadFile(mode,kind){
 }
 /* --- UPLOAD preview — नाम/पता editable + ✖ delete → final submit पर save --- */
 function tvUploadPreview(kind,parties,fname){
-  const list=parties.map(p=>Object.assign({del:false},p));
-  const tD=()=>list.filter(p=>!p.del).reduce((a,p)=>a+p.debit,0);
-  const tC=()=>list.filter(p=>!p.del).reduce((a,p)=>a+p.credit,0);
-  const nA=()=>list.filter(p=>!p.del).length;
-  const rowsHTML=()=>list.map((p,i)=>`<tr data-r="${i}" style="${p.del?'opacity:.35;text-decoration:line-through;':''}">
+  /* offD / offP = उस party का Due / Paid band (save नहीं होगा) · gD / gP = सबके लिए एक साथ band */
+  const list=parties.map(p=>Object.assign({del:false,offD:false,offP:false},p));
+  const G={d:false,p:false};
+  const effD=p=>(G.d||p.offD)?0:p.debit, effP=p=>(G.p||p.offP)?0:p.credit;
+  const act=()=>list.filter(p=>!p.del);
+  const tD=()=>act().reduce((a,p)=>a+effD(p),0);
+  const tC=()=>act().reduce((a,p)=>a+effP(p),0);
+  const nA=()=>act().length;
+  const BTN=(on,txt,attr)=>`<button ${attr} style="border:none;border-radius:7px;padding:3px 7px;font-weight:800;font-size:11px;cursor:pointer;margin-left:3px;background:${on?'#ecf0f1':'#2ecc71'};color:${on?'#7f8c8d':'#fff'};">${txt}</button>`;
+  const head=()=>`<tr><th>Sr</th><th>नाम / पता</th><th>Due</th><th>Paid</th><th></th></tr>`;
+  const rowsHTML=()=>list.map((p,i)=>{
+    const dOff=G.d||p.offD, pOff=G.p||p.offP;
+    return `<tr data-r="${i}" style="${p.del?'opacity:.35;text-decoration:line-through;':''}">
       <td>${i+1}</td>
       <td><input data-nm="${i}" value="${tvE(p.name)}" ${p.del?'disabled':''} style="width:110px;font-size:11.5px;padding:3px 4px;border:1px solid #cbd3e0;border-radius:6px;font-weight:700;">
         <input data-ad="${i}" value="${tvE(p.address||'')}" placeholder="पता" ${p.del?'disabled':''} style="width:90px;font-size:10.5px;padding:2px 4px;border:1px solid #dde4ee;border-radius:6px;margin-top:2px;"></td>
-      <td class="n">${p.debit>0?'₹'+tvF(p.debit):'—'}</td>
-      <td class="n">${p.credit>0?'₹'+tvF(p.credit):'—'}</td>
+      <td class="n" style="${dOff?'opacity:.4;':''}">${p.debit>0?(dOff?'<s>₹'+tvF(p.debit)+'</s>':'₹'+tvF(p.debit)):'—'}${(p.debit>0&&!p.del&&!G.d)?'<br>'+BTN(p.offD,p.offD?'ON':'OFF',`data-od="${i}"`):''}</td>
+      <td class="n" style="${pOff?'opacity:.4;':''}">${p.credit>0?(pOff?'<s>₹'+tvF(p.credit)+'</s>':'₹'+tvF(p.credit)):'—'}${(p.credit>0&&!p.del&&!G.p)?'<br>'+BTN(p.offP,p.offP?'ON':'OFF',`data-op="${i}"`):''}</td>
       <td><button data-del="${i}" style="border:none;background:${p.del?'#2ecc71':'#ffebee'};color:${p.del?'#fff':'#c0392b'};border-radius:7px;padding:3px 8px;font-weight:900;cursor:pointer;">${p.del?'↩':'✖'}</button></td>
-    </tr>`).join('');
+    </tr>`; }).join('');
+  const sumHTML=()=>`<span>👥 ${nA()} party</span><span>💸 Due ${G.d?'<s>band</s>':'₹'+tvF(tD())}</span><span>✅ Paid ${G.p?'<s>band</s>':'₹'+tvF(tC())}</span>`;
+  const gHTML=()=>`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;">
+      <button id="tvup-gd" style="border:none;border-radius:9px;padding:7px 11px;font-weight:900;font-size:12px;cursor:pointer;color:#fff;background:${G.d?'#7f8c8d':'#e74c3c'};">${G.d?'💸 Due band ✔ (खोलें)':'💸 Due band करें'}</button>
+      <button id="tvup-gp" style="border:none;border-radius:9px;padding:7px 11px;font-weight:900;font-size:12px;cursor:pointer;color:#fff;background:${G.p?'#7f8c8d':'#27ae60'};">${G.p?'✅ Paid band ✔ (खोलें)':'✅ Paid band करें'}</button></div>`;
   popup({ title:'📤 '+(kind==='cred'?'🟥 Creditors':'🟩 Debtors')+' — Upload Preview',
-    body:`<div class="pp-note">📄 <b>${tvE(fname)}</b> — नाम/पता ठीक कर सकते हैं · ✖ से हटा सकते हैं · Debit=<b>Due</b> · Credit=<b>Paid</b></div>
-      <div class="tvup-sum" id="tvup-sm"><span>👥 ${nA()} party</span><span>💸 Due ₹${tvF(tD())}</span><span>✅ Paid ₹${tvF(tC())}</span></div>
-      <div style="max-height:46vh;overflow:auto;"><table class="tvup-tbl" id="tvup-tb">
-        <tr><th>Sr</th><th>नाम / पता</th><th>Due</th><th>Paid</th><th></th></tr>${rowsHTML()}</table></div>`,
+    body:`<div class="pp-note">📄 <b>${tvE(fname)}</b> — नाम/पता ठीक कर सकते हैं · ✖ से party हटाएँ · <b>Due / Paid band</b> करने पर वह amount save नहीं होगा, <b>सिर्फ़ नाम + पता</b> save होगा</div>
+      <div id="tvup-g">${gHTML()}</div>
+      <div class="tvup-sum" id="tvup-sm">${sumHTML()}</div>
+      <div style="max-height:44vh;overflow:auto;"><table class="tvup-tbl" id="tvup-tb">${head()}${rowsHTML()}</table></div>`,
     foot:`<span></span><div style="display:flex;gap:8px;"><button class="pp-btn cancel" onclick="closePopup()">Cancel</button><button class="pp-btn save" id="tvup-sv">✓ Final Submit</button></div>`,
     onOpen(bk){
+      const redraw=()=>{
+        bk.querySelector('#tvup-tb').innerHTML=head()+rowsHTML();
+        bk.querySelector('#tvup-sm').innerHTML=sumHTML();
+        bk.querySelector('#tvup-g').innerHTML=gHTML();
+        wire();
+      };
       const wire=()=>{
-        bk.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{
-          const i=+b.dataset.del; list[i].del=!list[i].del;
-          bk.querySelector('#tvup-tb').innerHTML='<tr><th>Sr</th><th>नाम / पता</th><th>Due</th><th>Paid</th><th></th></tr>'+rowsHTML();
-          bk.querySelector('#tvup-sm').innerHTML=`<span>👥 ${nA()} party</span><span>💸 Due ₹${tvF(tD())}</span><span>✅ Paid ₹${tvF(tC())}</span>`;
-          wire();
-        }));
+        bk.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{ const i=+b.dataset.del; list[i].del=!list[i].del; redraw(); }));
+        bk.querySelectorAll('[data-od]').forEach(b=>b.addEventListener('click',()=>{ const i=+b.dataset.od; list[i].offD=!list[i].offD; redraw(); }));
+        bk.querySelectorAll('[data-op]').forEach(b=>b.addEventListener('click',()=>{ const i=+b.dataset.op; list[i].offP=!list[i].offP; redraw(); }));
+        bk.querySelector('#tvup-gd').addEventListener('click',()=>{ G.d=!G.d; redraw(); });
+        bk.querySelector('#tvup-gp').addEventListener('click',()=>{ G.p=!G.p; redraw(); });
         bk.querySelectorAll('[data-nm]').forEach(x=>x.addEventListener('input',()=>{ list[+x.dataset.nm].name=x.value; }));
         bk.querySelectorAll('[data-ad]').forEach(x=>x.addEventListener('input',()=>{ list[+x.dataset.ad].address=x.value; }));
       };
       wire();
-      bk.querySelector('#tvup-sv').addEventListener('click',()=>{
+      bk.querySelector('#tvup-sv').addEventListener('click',(ev)=>{
+        const btn=ev.currentTarget; if(btn.disabled) return;
         const fin=list.filter(p=>!p.del && String(p.name).trim());
         if(!fin.length){ toast('कोई party नहीं बची'); return; }
+        btn.disabled=true;                                   /* double-click से दो बार save न हो */
         const dt=tvToday(), ts=tvNowTS(), t=Date.now();
         /* हर party की अपनी sg_tvup_ key — database में name-by-name दिखेगा, वहीं से edit भी */
         fin.forEach((p,i)=>{
           tvSet('sg_tvup_'+kind+'_'+tvK(p.name).replace(/[^A-Z0-9\u0900-\u097F]+/g,'_')+'_'+(t+i),
             {kind, name:String(p.name).trim(), address:String(p.address||'').trim(), mob:'',
-             due:p.debit, paid:p.credit, note:'PDF Upload — '+fname, date:dt, ts, t:t+i});
+             due:effD(p), paid:effP(p), note:'PDF Upload — '+fname, date:dt, ts, t:t+i});
         });
-        if(typeof logChange==='function') logChange({sec:(kind==='deb'?'Debtors':'Creditors'), what:'PDF Upload', name:fname, neu:fin.length+' party', note:'Due ₹'+tvF(tD())+' · Paid ₹'+tvF(tC())});
+        const onlyNA=(G.d&&G.p);
+        if(typeof logChange==='function') logChange({sec:(kind==='deb'?'Debtors':'Creditors'), what:'PDF Upload'+(onlyNA?' (सिर्फ़ नाम+पता)':''), name:fname, neu:fin.length+' party', note:'Due ₹'+tvF(fin.reduce((a,p)=>a+effD(p),0))+' · Paid ₹'+tvF(fin.reduce((a,p)=>a+effP(p),0))});
+        try{ if(typeof sgSyncPush==='function') sgSyncPush(); }catch(e){}
         closePopup(); tvRefresh(); tvRender(); toast('✔ '+fin.length+' party '+(kind==='cred'?'Creditors':'Debtors')+' में save हो गई');
       });
     }

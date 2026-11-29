@@ -755,3 +755,14 @@ Low-Stock पर दोनों Owner को WhatsApp + AI कॉल, बार
 | `call.js`, `emergency.js`, `sg-extra.css` | App के दोनों screen + Order Book का नया look |
 | `functions/api/call.js` | `/api/call` (Owner key) |
 | `call.test.mjs` | `npm test` — in-memory PostgreSQL पर logic test |
+
+---
+
+## 📊 Tally View — fixes (Upload preview · Due edit · Creditors)
+
+- **Upload D/C → Preview**: हर party में **Due** और **Paid** के नीचे `OFF` बटन — बंद करने पर वह amount save नहीं होता, **सिर्फ़ नाम + पता** save होता है। ऊपर **💸 Due band / ✅ Paid band** से सबके लिए एक साथ। Final Submit double-click से दो बार save नहीं होता।
+- **Debtor/Creditor profile → Due line**: अब **2 या 3 बार click** पर amount बदलने वाला box खुलता है।
+- **बग fix — "Due save नहीं होता / पुराना amount वापस आ जाता"**: Notebook (app.js) की memory वाली पुरानी copy अगली save पर पूरी `sg_nb_<date>` key overwrite कर देती थी, जिससे Tally में बदला amount मिट जाता था। अब Tally का edit notebook की memory copy में भी साथ-साथ जाता है।
+- **Creditors list में Staff भी** (👷 Staff tag) — और Bora (🧺) · Daal (🥣) · Roast (🔥) की tag भी दिखती है। Other → Bora/Staff/Daal/Roast वाले अलग screens पहले जैसे हैं।
+- **PostgreSQL**: कोई नयी table नहीं। नयी VIEW `sg_tally_uploads` के लिए `schema.sql` का आख़िरी हिस्सा Adminer में एक बार paste → Execute करें (optional)।
+- Tests: `npm test` (`tally.test.mjs`, jsdom)।
