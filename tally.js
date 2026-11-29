@@ -27,6 +27,8 @@ const TV_SCRED  = 'sg_staff_credit';   // { NAMEKEY : { "08-2026": 12000 } }
 const TV_SCARRY = 'sg_staff_carry';    // { NAMEKEY : amount carried to next month }
 const TV_SPROF  = 'sg_staff_profile';  // { NAMEKEY : {address, mob, salary} }  — Staff (Cr) title पर click करके भरें
 function tvSProf(k){ return (tvJSON(TV_SPROF,{})||{})[k]||{}; }
+const TV_ALIAS  = 'sg_tv_alias';       // { NAMEKEY : {name, address} } — profile के title पर 3 बार click करके नाम/पता बदलें
+function tvAlias(k){ return (tvJSON(TV_ALIAS,{})||{})[k]||null; }
 const TV_PROD   = 'sg_mk_products';    // ["Loading","Unloading",...]
 const TV_MAN    = 'sg_tv_manual';      // manual Debtor/Creditor parties
 function tvMob(k){ return (tvJSON(TV_MOB,{})||{})[k]||''; }
@@ -166,6 +168,7 @@ function tvBuild(force){
     o.bal   = o.dueT - o.paidT;
     o.openBills = o.due.filter(x=>!x.cut).length - o.paid.filter(x=>!x.cut).length;
     if(o.openBills<0) o.openBills=0;
+    const al=tvAlias(o.key); if(al){ if(al.name) o.name=al.name; if(al.address!==undefined) o.address=al.address; }
     o.area  = tvArea(o.address);
     o.mob   = tvMob(o.key);
     o.last  = o.due.concat(o.paid).reduce((a,x)=>Math.max(a,tvDV(x.date)),0);
@@ -174,7 +177,8 @@ function tvBuild(force){
 
   /* --- STAFF (attendance से) --- */
   const staff = Array.from(staffNames).filter(Boolean).map(key=>{
-    const orig=(tvArr('sg_staff')||[]).find(n=>tvK(n)===key)||key;
+    const orig0=(tvArr('sg_staff')||[]).find(n=>tvK(n)===key)||key;
+    const sal=tvAlias(key); const orig=(sal&&sal.name)||orig0;
     const paid=(staffPaid[key]||[]);
     const cr=tvJSON(TV_SCRED,{})[key]||{};
     const pf=tvSProf(key);
@@ -182,7 +186,7 @@ function tvBuild(force){
     const dueT=paid.filter(x=>!x.cut).reduce((a,x)=>a+x.amt,0);
     /* Credit = fix monthly salary (profile से) — नहीं भरा तो पुराना monthly credit */
     const credT=tvN(pf.salary)>0 ? tvN(pf.salary) : Object.values(cr).reduce((a,x)=>a+tvN(x),0);
-    return {key,name:orig,address:pf.address||'mill staff',due:paid,paid:[],dueT,credT,carry,salary:tvN(pf.salary),
+    return {key,name:orig,address:(sal&&sal.address!==undefined?sal.address:(pf.address||'mill staff')),due:paid,paid:[],dueT,credT,carry,salary:tvN(pf.salary),
       bal:credT+carry-dueT, mob:(pf.mob||tvMob(key)), area:'MILL', openBills:paid.length, cred:cr};
   }).sort((a,b)=>a.name.localeCompare(b.name));
 
@@ -248,6 +252,7 @@ function tvWire(el){
   const b=el.querySelector('#tv-back');  if(b) b.addEventListener('click',tvBack);
   const p=el.querySelector('#tv-print'); if(p) p.addEventListener('click',tvPrint);
   const t=el.querySelector('#tv-title'); if(t) t.addEventListener('click',tvTitleTap);
+  const pt=el.querySelector('#tv-ptitle'); if(pt) pt.addEventListener('click',tvProfTitleTap);
   const s=el.querySelector('#tv-search');
   if(s){ s.value=TVS.q; s.addEventListener('input',()=>{ TVS.q=s.value; tvRenderRowsOnly(); }); }
   el.querySelectorAll('[data-tvgo]').forEach(x=>x.addEventListener('click',()=>{
@@ -299,6 +304,33 @@ function tvTitleTap(){
     if(tvTitleN>=3){ TVS.mobMode=!TVS.mobMode; toast(TVS.mobMode?'📱 Mobile Add ON — नाम पर click करें':'Mobile Add OFF'); tvRender(); }
     tvTitleN=0;
   },420);
+}
+/* Profile के ऊपर नाम/पता पर 3 बार click → नाम · पता बदलने का popup (profile वही रहती है, key नहीं बदलती) */
+let tvPTn=0, tvPTtm=null;
+function tvProfTitleTap(){
+  tvPTn++; clearTimeout(tvPTtm);
+  tvPTtm=setTimeout(()=>{ if(tvPTn>=3) tvRenameParty(); tvPTn=0; },420);
+}
+function tvRenameParty(){
+  const {key,kind}=TVS.profile||{}; if(!key) return;
+  const D=tvBuild(); const p=(kind==='staff'?D.staff:kind==='deb'?D.deb:D.cred).find(x=>x.key===key); if(!p) return;
+  popup({ title:'✏️ नाम / पता बदलें',
+    body:`<div class="pp-note">इस profile का नाम और पता बदलें — सारा हिसाब (Due / Paid) उसी profile में रहेगा</div>
+      <div class="f-row"><label>नाम</label><input type="text" id="tv-rn" value="${tvE(p.name)}"></div>
+      <div class="f-row"><label>पता</label><input type="text" id="tv-ra" value="${tvE(p.address||'')}"></div>`,
+    foot:`<span></span><div style="display:flex;gap:8px;"><button class="pp-btn cancel" onclick="closePopup()">Cancel</button><button class="pp-btn save" id="tv-rs">✓ Save</button></div>`,
+    onOpen(bk){ const n=bk.querySelector('#tv-rn'); n.focus();
+      bk.querySelector('#tv-rs').addEventListener('click',()=>{
+        const nm=n.value.trim(); if(!nm){ toast('नाम भरें'); return; }
+        const ad=bk.querySelector('#tv-ra').value.trim();
+        const all=tvJSON(TV_ALIAS,{})||{}; all[key]={name:nm,address:ad}; tvSet(TV_ALIAS,all);
+        if(kind==='staff'){ const sp=tvJSON(TV_SPROF,{})||{}; sp[key]=Object.assign({},sp[key]||{},{address:ad}); tvSet(TV_SPROF,sp); }
+        try{ if(typeof logChange==='function') logChange({sec:(kind==='deb'?'Debtors':kind==='staff'?'Staff':'Creditors'), what:'नाम/पता बदला', name:p.name, neu:nm, note:ad}); }catch(e){}
+        try{ if(typeof sgSyncPush==='function') sgSyncPush(); }catch(e){}
+        closePopup(); tvRefresh(); tvRender(); toast('✔ नाम/पता बदल गया');
+      });
+    }
+  });
 }
 function tvMobPopup(key){
   const D=tvBuild(); const p=[...D.cred,...D.deb,...D.staff].find(x=>x.key===key)||{name:key};
@@ -425,7 +457,7 @@ function tvProfile(){
   const payOn = TVS.payMode===key;
   return `<div class="tvhead">
       <button class="tvbtn back" id="tv-back">← Back</button>
-      <div class="tvtitle pf"><b>${tvE(p.name)}</b>${p.address?`<i>(${tvE(p.address)})</i>`:''}<span class="pfmob">💬 ${tvE(p.mob||'—')} · 📞 ${tvE(tvCallMob(p.key)||'—')}</span></div>
+      <div class="tvtitle pf" id="tv-ptitle" title="नाम/पता बदलने के लिए 3 बार click करें"><b>${tvE(p.name)}</b>${p.address?`<i>(${tvE(p.address)})</i>`:''}<span class="pfmob">💬 ${tvE(p.mob||'—')} · 📞 ${tvE(tvCallMob(p.key)||'—')}</span></div>
       ${kind!=='staff'?`<button class="tvbtn ${payOn?'paidon':'paid'}" id="tv-paidmode">${payOn?'🔓 PAID':'💵 PAID'}</button>`:''}
       <button class="tvbtn print" id="tv-print">🖨️ Print</button>
     </div>

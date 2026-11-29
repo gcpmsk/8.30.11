@@ -413,9 +413,10 @@ function openJama(editIdx=null){
 ========================================================= */
 /* ---- Bag / Daal / Roast की definitions ---- */
 const MAAL_SUBS = {
-  /* Plastic Bag — सिर्फ़ 25kg bag का Rate प्रति बोरा; 20kg / 50kg / चोकर का Rate प्रति kg */
-  plastic_bag  : {label:'Plastic Bag',  cat:'bag',   icon:'🧺', opts:['20kg bag','25kg bag','50kg bag','चोकर (Chokar)'], rateUnit:'kg', rateUnitBy:{'25kg bag':'बोरा'}, form:'simple', qtyLabel:'Qty (kg)', qtyUnit:'kg'},
-  plastic_pouch: {label:'Plastic Pouch',cat:'bag',   icon:'🛍️', opts:['5kg pouch','10kg pouch','500gm','200gm'],        rateUnit:'kg',   form:'simple', qtyLabel:'Qty (kg)', qtyUnit:'kg'},
+  /* Plastic Bag — सारे options का Qty (बोरा) और Rate (प्रति बोरा) */
+  plastic_bag  : {label:'Plastic Bag',  cat:'bag',   icon:'🧺', opts:['20kg bag','25kg bag','50kg bag','चोकर (Chokar)'], rateUnit:'बोरा', form:'simple', qtyLabel:'Qty (बोरा)', qtyUnit:'बोरा'},
+  /* Plastic Pouch — Qty (पीस) और Rate (प्रति पीस) */
+  plastic_pouch: {label:'Plastic Pouch',cat:'bag',   icon:'🛍️', opts:['5kg pouch (Atta)','10kg pouch (Atta)','500gm (Sattu / Besan)','200gm (Sattu / Besan)'], rateUnit:'पीस', form:'simple', qtyLabel:'Qty (पीस)', qtyUnit:'पीस'},
   sattu_daal   : {label:'Sattu daal',   cat:'daal',  icon:'🥣', rateUnit:'kg',   form:'simple', qtyLabel:'Qty (kg)', qtyUnit:'kg'},
   chana_daal   : {label:'Chana daal',   cat:'daal',  icon:'🫘', rateUnit:'kg',   form:'simple', qtyLabel:'Qty (kg)', qtyUnit:'kg'},
   wheat_roast  : {label:'Wheat Roast',  cat:'roast', icon:'🌾', rateUnit:'kg',   form:'simple', qtyLabel:'Qty', qtyUnit:''},
@@ -485,7 +486,8 @@ function openMaalSimple(subKey,editIdx=null){
   const S=MAAL_SUBS[subKey];
   const e = editIdx!==null? DB.maal[editIdx] : {};
   const serial = e.serial || (DB.maal.length+1);
-  const opt0 = e.opt || (S.opts? S.opts[0] : '');
+  let opt0 = e.opt || (S.opts? S.opts[0] : '');
+  if(S.opts && !S.opts.includes(opt0)){ const m=S.opts.find(o=>o.indexOf(opt0)===0); opt0 = m || S.opts[0]; }  /* पुराना नाम (5kg pouch) → नया (5kg pouch (Atta)) */
   const RU0  = maalRateUnit(S,opt0);
   const QM0  = maalQtyMeta(S,opt0);
   popup({
